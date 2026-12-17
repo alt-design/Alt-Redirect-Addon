@@ -6,10 +6,14 @@ use Illuminate\Database\Migrations\Migration;
 return new class extends Migration
 {
     /**
-     * Run the migrations.
+     * Seed the default query strings into the database. The file driver installs its own once at boot.
      */
     public function up(): void
     {
+        if (config('alt-redirect.driver') !== 'database') {
+            return;
+        }
+
         (new DefaultQueryStrings)->makeDefaultQueryStrings();
     }
 
