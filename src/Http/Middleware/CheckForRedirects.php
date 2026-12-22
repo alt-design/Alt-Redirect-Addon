@@ -3,6 +3,7 @@
 namespace AltDesign\AltRedirect\Http\Middleware;
 
 use AltDesign\AltRedirect\Contracts\RepositoryInterface;
+use AltDesign\AltRedirect\Helpers\RedirectType;
 use AltDesign\AltRedirect\Helpers\URISupport;
 use Closure;
 use Illuminate\Http\Request;
@@ -52,11 +53,11 @@ class CheckForRedirects
         if ($redirect) {
             $to = $redirect['to'] ?? '/';
             // There's no need to redirect.
-            if (in_array($to, $candidates, true)) {
+            if (collect($candidates)->contains(fn (string $candidate) => URISupport::isSameAddress($to, $candidate))) {
                 return $next($request);
             }
             if (! ($redirect['sites'] ?? false) || (in_array(Site::current(), $redirect['sites']))) {
-                return $this->redirectWithPreservedParams($to, $redirect['redirect_type'] ?? 301);
+                return $this->redirectWithPreservedParams($to, RedirectType::resolve($redirect['redirect_type'] ?? null));
             }
         }
 
@@ -80,7 +81,7 @@ class CheckForRedirects
                 if (preg_match($pattern, $subject)) {
                     $redirectTo = preg_replace($pattern, $redirect['to'], $subject);
                     if (! ($redirect['sites'] ?? false) || (in_array(Site::current(), $redirect['sites']))) {
-                        return $this->redirectWithPreservedParams($redirectTo ?? '/', $redirect['redirect_type'] ?? 301);
+                        return $this->redirectWithPreservedParams($redirectTo ?? '/', RedirectType::resolve($redirect['redirect_type'] ?? null));
                     }
                 }
             }
