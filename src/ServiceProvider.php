@@ -150,7 +150,9 @@ class ServiceProvider extends AddonServiceProvider
     public function bootAddon()
     {
         if ($this->app->runningInConsole()) {
-            $this->loadMigrationsFrom(__DIR__.'/Database/Migrations');
+            if (config('alt-redirect.driver') === 'database') {
+                $this->loadMigrationsFrom(__DIR__.'/Database/Migrations');
+            }
 
             $this->publishes([
                 __DIR__.'/../config/alt-redirect.php' => config_path('alt-redirect.php'),
