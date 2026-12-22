@@ -1,5 +1,6 @@
 <?php namespace AltDesign\AltRedirect\Http\Middleware;
 
+use AltDesign\AltRedirect\Helpers\RedirectType;
 use AltDesign\AltRedirect\Helpers\URISupport;
 use Symfony\Component\HttpFoundation\Response;
 use Illuminate\Http\Request;
@@ -40,11 +41,11 @@ class CheckForRedirects
                 $redirect = Yaml::parse(\Statamic\Facades\File::get('content/alt-redirect/' . $simple . '.yaml'));
                 $to = $redirect['to'] ?? '/';
                 //There's no need to redirect.
-                if ($to === $uri || $to === $permuURI ) {
+                if (URISupport::isSameAddress($to, $uri)) {
                     return $next($request);
                 }
                 if (!($redirect['sites'] ?? false) || (in_array(Site::current(), $redirect['sites']))) {
-                    return $this->redirectWithPreservedParams($to , $redirect['redirect_type'] ?? 301);
+                    return $this->redirectWithPreservedParams($to , RedirectType::resolve($redirect['redirect_type'] ?? null));
                 }
             }
         }
@@ -55,7 +56,7 @@ class CheckForRedirects
             if (preg_match('#' . $redirect['from'] . '#', $uri)) {
                 $redirectTo = preg_replace('#' . $redirect['from'] . '#', $redirect['to'], $uri);
                 if (!($redirect['sites'] ?? false) || (in_array(Site::current(), $redirect['sites']))) {
-                    return $this->redirectWithPreservedParams($redirectTo ?? '/', $redirect['redirect_type'] ?? 301);
+                    return $this->redirectWithPreservedParams($redirectTo ?? '/', RedirectType::resolve($redirect['redirect_type'] ?? null));
                 }
             }
         }
@@ -95,7 +96,7 @@ class CheckForRedirects
                 // Strip only parameters marked with strip:true, preserve all others
                 if (!in_array($normalizedKey, $stripKeys) && !isset($seenKeys[$normalizedKey])) {
                     $seenKeys[$normalizedKey] = true;
-                    $filteredStrings[] = sprintf("%s=%s", urlencode($key), urlencode($value));
+                    $filteredStrings[] = http_build_query([$key => $value]);
                 }
             }
         }

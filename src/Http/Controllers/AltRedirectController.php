@@ -3,6 +3,8 @@
 namespace AltDesign\AltRedirect\Http\Controllers;
 
 use AltDesign\AltRedirect\Helpers\Data;
+use AltDesign\AltRedirect\Helpers\RedirectType;
+use AltDesign\AltRedirect\Helpers\URISupport;
 use Illuminate\Http\Request;
 use Statamic\Fields\Blueprint;
 use Statamic\Fields\BlueprintRepository;
@@ -85,7 +87,7 @@ class AltRedirectController
         $arr['id'] = uniqid();
 
         // Avoid looping redirects (caught by validation, but give a more helpful error)
-        if (($this->type == 'redirects') && ($arr['to'] === $arr['from'])) {
+        if (($this->type == 'redirects') && URISupport::isSameAddress($arr['to'], $arr['from'])) {
             $response = [
                 'message' => "'To' and 'From' addresses cannot be identical",
                 'errors' => [
@@ -168,12 +170,12 @@ class AltRedirectController
                 $temp = [
                     'from' => $row[0],
                     'to' => $row[1],
-                    'redirect_type' => $row[2],
+                    'redirect_type' => (string) RedirectType::resolve($row[2] ?? null),
                     'sites' => !empty($row[3] ?? false) ? explode(',', $row[3]) : ['default'],
                     'id' => ! empty($row[4] ?? false) ? $row[4] : uniqid(),
                 ];
                 // Skip the redirect if it'll create an infinite loop (handles empty redirects too)
-                if ($temp['to'] === $temp['from']) {
+                if (URISupport::isSameAddress($temp['to'], $temp['from'])) {
                     continue;
                 }
                 foreach ($currentData as $rdKey => $redirect) {
