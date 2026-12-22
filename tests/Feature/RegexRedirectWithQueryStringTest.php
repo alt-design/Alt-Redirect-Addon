@@ -77,3 +77,29 @@ it('serves the page when a unicode rule adds a parameter to its own address', fu
 
     $this->get('/unicode-%E3%83%86%E3%82%B9%E3%83%88?sort=date')->assertNotFound();
 })->with(['file', 'database']);
+
+it('serves the page when an unanchored rule adds a parameter to its own address', function (string $driver) {
+    saveRegexRedirect($driver, '/(listing)(/?)', '/listing?sort=date');
+
+    $this->get('/listing?sort=date')->assertNotFound();
+})->with(['file', 'database']);
+
+it('captures a query string matched by a character class', function (string $driver) {
+    saveRegexRedirect($driver, '^/search([?]term=(.*))?$', '/find/$2');
+
+    $this->get('/search?term=shoes')
+        ->assertRedirect('/find/shoes?term=shoes');
+})->with(['file', 'database']);
+
+it('adds the query string before a fragment in the target', function (string $driver) {
+    saveRegexRedirect($driver, '^/old/(.*)$', '/new/$1#details');
+
+    $this->get('/old/shoes?foo=bar')
+        ->assertRedirect('/new/shoes?foo=bar#details');
+})->with(['file', 'database']);
+
+it('serves the page when a rule adds a fragment to its own address', function (string $driver) {
+    saveRegexRedirect($driver, '^/listing$', '/listing#results');
+
+    $this->get('/listing?page=2')->assertNotFound();
+})->with(['file', 'database']);

@@ -54,7 +54,8 @@ class CheckForRedirects
         if ($redirect) {
             $to = $redirect['to'] ?? '/';
             // There's no need to redirect.
-            if (collect($candidates)->contains(fn (string $candidate) => URISupport::isSameAddress($to, $candidate))) {
+            $target = Str::chopStart($to, $request->root());
+            if (collect($candidates)->contains(fn (string $candidate) => URISupport::isSameAddress($target, $candidate))) {
                 return $next($request);
             }
             if (! ($redirect['sites'] ?? false) || (in_array(Site::current(), $redirect['sites']))) {
@@ -86,7 +87,7 @@ class CheckForRedirects
                     $redirectTo = preg_replace($pattern, $redirect['to'], $subject) ?? '/';
                     // Matching the path again after a redirect to that same path would never end.
                     if (! in_array($subject, $uriSubjects, true) && $this->isCurrentPath($redirectTo)) {
-                        continue;
+                        break;
                     }
                     if (! ($redirect['sites'] ?? false) || (in_array(Site::current(), $redirect['sites']))) {
                         return $this->redirectWithPreservedParams($redirectTo, RedirectType::resolve($redirect['redirect_type'] ?? null));
@@ -120,16 +121,17 @@ class CheckForRedirects
     }
 
     /**
-     * Whether a regex rule matches a literal question mark, so needs the query string in its subject.
+     * Whether a regex rule matches a literal question mark, escaped or in a character class, so needs
+     * the query string in its subject.
      */
     private function isWrittenForQueryString(string $pattern): bool
     {
-        return str_contains($pattern, '\?');
+        return preg_match('/\\\\\?|\[(?!\^)[^\]]*\?/', $pattern) === 1;
     }
 
     private function isCurrentPath(string $to): bool
     {
-        $path = Str::before(Str::chopStart($to, request()->root()), '?');
+        $path = Str::before(Str::before(Str::chopStart($to, request()->root()), '#'), '?');
 
         return URISupport::isSameAddress(
             $this->decodeUnicodeEscapes($path),
@@ -181,8 +183,10 @@ class CheckForRedirects
         }
 
         if ($filteredStrings) {
+            $fragment = strstr($to, '#') ?: '';
+            $to = Str::before($to, '#');
             $to .= str_contains($to, '?') ? '&' : '?';
-            $to .= implode('&', $filteredStrings);
+            $to .= implode('&', $filteredStrings).$fragment;
         }
 
         return redirect($to, $status, config('alt-redirect.headers', []));

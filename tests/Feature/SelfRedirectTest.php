@@ -18,6 +18,18 @@ it('serves the page when a redirect points at its own address', function (string
     $this->get('/news/article')->assertNotFound();
 })->with(['/news/article', '/news/article/', 'news/article', 'news/article/']);
 
+it('serves the page when a redirect points at its own full URL', function () {
+    app(RepositoryInterface::class)->save('redirects', [
+        'id' => 'self-redirect-test',
+        'from' => '/news/article',
+        'to' => url('/news/article'),
+        'redirect_type' => 301,
+        'sites' => ['default'],
+    ]);
+
+    $this->get('/news/article')->assertNotFound();
+});
+
 it('skips an imported redirect that points at its own address', function (string $to) {
     $file = UploadedFile::fake()->createWithContent(
         'redirects.csv',
