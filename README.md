@@ -48,6 +48,12 @@ To :
 
 the '$x' (where x is a number) elements are arranged in the order the corresponding '(.*)' appeared in the 'From' URL, this allows rearranging the regexed fields in the 'To' URL.
 
+A rule is matched against the path, and the request's query string is added to the 'To' URL afterwards. To match on the query string itself, escape the question mark in the 'From' URL:
+
+```
+/old-page\?product=(.*)
+```
+
 ### Headers on redirect
 You can add headers to the redirect response using the addon's config file. To get started, publish the config file to your site:
 

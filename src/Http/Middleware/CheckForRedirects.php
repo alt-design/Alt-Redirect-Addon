@@ -7,6 +7,7 @@ use AltDesign\AltRedirect\Helpers\RedirectType;
 use AltDesign\AltRedirect\Helpers\URISupport;
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Statamic\Facades\Site;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -63,7 +64,10 @@ class CheckForRedirects
 
         // Regex checks
         $uri = URISupport::uriWithFilteredQueryStrings();
-        $subjects = array_values(array_unique([$uri, $this->decodeUnicodeEscapes($uri)]));
+        $pathSubjects = [$pathOnly, $this->decodeUnicodeEscapes($pathOnly)];
+        $uriSubjects = [$uri, $this->decodeUnicodeEscapes($uri)];
+        $pathFirst = array_unique([...$pathSubjects, ...$uriSubjects]);
+        $uriFirst = array_unique([...$uriSubjects, ...$pathSubjects]);
 
         foreach ($repository->getRegex('redirects') as $redirect) {
             $from = $redirect['from'];
@@ -73,15 +77,19 @@ class CheckForRedirects
             $pattern = $isDelimited ? $from : '#'.$from.'#u';
 
             // Handle the ? hack for non-delimited patterns
-            if (! $isDelimited && ! $this->matchesAny($pattern, $subjects) && strpos($from, '?') !== false && strpos($from, '\?') === false) {
+            if (! $isDelimited && ! $this->matchesAny($pattern, $pathFirst) && strpos($from, '?') !== false && strpos($from, '\?') === false) {
                 $pattern = '#'.str_replace('?', '\?', $from).'#u';
             }
 
-            foreach ($subjects as $subject) {
+            foreach ($this->isWrittenForQueryString($pattern) ? $uriFirst : $pathFirst as $subject) {
                 if (preg_match($pattern, $subject)) {
-                    $redirectTo = preg_replace($pattern, $redirect['to'], $subject);
+                    $redirectTo = preg_replace($pattern, $redirect['to'], $subject) ?? '/';
+                    // Matching the path again after a redirect to that same path would never end.
+                    if (! in_array($subject, $uriSubjects, true) && $this->isCurrentPath($redirectTo)) {
+                        continue;
+                    }
                     if (! ($redirect['sites'] ?? false) || (in_array(Site::current(), $redirect['sites']))) {
-                        return $this->redirectWithPreservedParams($redirectTo ?? '/', RedirectType::resolve($redirect['redirect_type'] ?? null));
+                        return $this->redirectWithPreservedParams($redirectTo, RedirectType::resolve($redirect['redirect_type'] ?? null));
                     }
                 }
             }
@@ -111,7 +119,44 @@ class CheckForRedirects
         return false;
     }
 
-    private function redirectWithPreservedParams($to, $status)
+    /**
+     * Whether a regex rule matches a literal question mark, so needs the query string in its subject.
+     */
+    private function isWrittenForQueryString(string $pattern): bool
+    {
+        return str_contains($pattern, '\?');
+    }
+
+    private function isCurrentPath(string $to): bool
+    {
+        $path = Str::before(Str::chopStart($to, request()->root()), '?');
+
+        return URISupport::isSameAddress(
+            $this->decodeUnicodeEscapes($path),
+            $this->decodeUnicodeEscapes(URISupport::path())
+        );
+    }
+
+    /**
+     * Parse a query string, decoding it until nothing changes so double-encoded strings are handled.
+     *
+     * @return array<int|string, mixed>
+     */
+    private function parseQueryString(?string $queryString): array
+    {
+        $decoded = (string) $queryString;
+
+        do {
+            $previous = $decoded;
+            $decoded = urldecode($decoded);
+        } while ($decoded !== $previous);
+
+        parse_str($decoded, $params);
+
+        return $params;
+    }
+
+    private function redirectWithPreservedParams(string $to, int $status): Response
     {
         $stripKeys = [];
         $repository = app(RepositoryInterface::class);
@@ -121,31 +166,17 @@ class CheckForRedirects
             }
         }
 
-        // Parse raw query string to handle double-encoding and duplicates
-        $rawQueryString = request()->getQueryString();
+        $targetParams = $this->parseQueryString(parse_url($to, PHP_URL_QUERY) ?: null);
         $filteredStrings = [];
         $seenKeys = [];
 
-        if ($rawQueryString) {
-            // Decode the query string recursively to handle multiple levels of encoding
-            $decodedQueryString = $rawQueryString;
-            $previousQueryString = '';
-
-            // Keep decoding until no more changes occur (handles double/triple encoding)
-            while ($decodedQueryString !== $previousQueryString) {
-                $previousQueryString = $decodedQueryString;
-                $decodedQueryString = urldecode($decodedQueryString);
-            }
-
-            parse_str($decodedQueryString, $parsedParams);
-
-            foreach ($parsedParams as $key => $value) {
-                $normalizedKey = strtolower($key);
-                // Strip only parameters marked with strip:true, preserve all others
-                if (! in_array($normalizedKey, $stripKeys) && ! isset($seenKeys[$normalizedKey])) {
-                    $seenKeys[$normalizedKey] = true;
-                    $filteredStrings[] = sprintf('%s=%s', urlencode($key), urlencode($value));
-                }
+        foreach ($this->parseQueryString(request()->getQueryString()) as $key => $value) {
+            $normalizedKey = strtolower($key);
+            $isInTarget = ($targetParams[$key] ?? null) === $value;
+            // Strip only parameters marked with strip:true, preserve all others
+            if (! $isInTarget && ! in_array($normalizedKey, $stripKeys) && ! isset($seenKeys[$normalizedKey])) {
+                $seenKeys[$normalizedKey] = true;
+                $filteredStrings[] = http_build_query([$key => $value]);
             }
         }
 
