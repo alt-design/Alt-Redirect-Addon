@@ -100,18 +100,16 @@ If you haven't already, publish the configuration file to your site:
 php artisan vendor:publish --tag=alt-redirect-config
 ```
 
-#### 2. Run Migrations
-While migrations are loaded automatically, you can publish them if you wish to customize them:
+#### 2. Copy Existing Redirects (Optional)
+If you already have file-based redirects, copy them across while the `driver` is still `file`, so the tables are there and filled before the site starts reading them:
 
 ```bash
 php artisan vendor:publish --tag=alt-redirect-migrations
-```
-
-Run the migrations to create the necessary tables:
-
-```bash
 php artisan migrate
+php artisan alt-redirect:migrate-file-redirects
 ```
+
+The last command will check if the required tables exist and then migrate all your redirects and query strings.
 
 #### 3. Switch Driver
 In your `config/alt-redirect.php`, change the `driver` from `file` to `database`:
@@ -120,14 +118,14 @@ In your `config/alt-redirect.php`, change the `driver` from `file` to `database`
 'driver' => 'database',
 ```
 
-#### 4. Migrate Existing Data (Optional)
-If you already have file-based redirects and want to move them to your database, you can use the following Artisan command:
+#### 4. Run Migrations
+The migrations are loaded automatically once the `driver` is `database`. Sites on the `file` driver do not get the tables unless they publish the migrations.
 
 ```bash
-php artisan alt-redirect:migrate-file-redirects
+php artisan migrate
 ```
 
-The command will check if the required tables exist and then migrate all your redirects and query strings.
+If you ran the migrations in step 2 there is nothing left to run here. You can also publish them, using the command in step 2, if you wish to customise them.
 
 #### Artisan Command
 
