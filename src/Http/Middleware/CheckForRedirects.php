@@ -126,17 +126,7 @@ class CheckForRedirects
         $seenKeys = [];
 
         if ($rawQueryString) {
-            // Decode the query string recursively to handle multiple levels of encoding
-            $decodedQueryString = $rawQueryString;
-            $previousQueryString = '';
-
-            // Keep decoding until no more changes occur (handles double/triple encoding)
-            while ($decodedQueryString !== $previousQueryString) {
-                $previousQueryString = $decodedQueryString;
-                $decodedQueryString = urldecode($decodedQueryString);
-            }
-
-            parse_str($decodedQueryString, $parsedParams);
+            $parsedParams = $this->parseQueryString($rawQueryString);
 
             foreach ($parsedParams as $key => $value) {
                 $normalizedKey = strtolower($key);
@@ -154,5 +144,55 @@ class CheckForRedirects
         }
 
         return redirect($to, $status, config('alt-redirect.headers', []));
+    }
+
+    /**
+     * Parse a query string whose names and values may be encoded more than once.
+     *
+     * The string is split into parameters before anything is decoded, so an encoded "&", "="
+     * or "+" inside a value stays part of that value. Each name and value is then decoded
+     * until nothing encoded is left. If decoding a name uncovers a "=" or "&", the separators
+     * themselves were encoded, and that pair is read as a query string of its own so a
+     * stripped parameter cannot be hidden inside it.
+     *
+     * @return array<int|string, mixed>
+     */
+    private function parseQueryString(?string $queryString): array
+    {
+        $pairs = [];
+
+        foreach (explode('&', (string) $queryString) as $pair) {
+            [$rawKey, $rawValue] = array_pad(explode('=', $pair, 2), 2, null);
+            $key = $this->decodeFully($rawKey);
+            $value = $rawValue === null ? null : $this->decodeFully($rawValue);
+
+            if (str_contains($key, '=') || str_contains($key, '&')) {
+                $pairs[] = $value === null ? $key : $key.'='.$value;
+
+                continue;
+            }
+
+            $pairs[] = $value === null ? urlencode($key) : urlencode($key).'='.urlencode($value);
+        }
+
+        parse_str(implode('&', $pairs), $params);
+
+        return $params;
+    }
+
+    /**
+     * Decode one name or value from a query string, then again for as long as it is still
+     * percent-encoded. Only the first pass reads "+" as a space: after it, a "+" is a real
+     * plus sign.
+     */
+    private function decodeFully(string $encoded): string
+    {
+        $decoded = urldecode($encoded);
+
+        while (preg_match('/%[0-9a-fA-F]{2}/', $decoded)) {
+            $decoded = rawurldecode($decoded);
+        }
+
+        return $decoded;
     }
 }
