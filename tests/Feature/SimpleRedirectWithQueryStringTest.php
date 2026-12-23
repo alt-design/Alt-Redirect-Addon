@@ -87,3 +87,33 @@ it('can redirect a simple path with a query string even with trailing slash diff
         ->assertRedirect('/new-qs-no-trailing?foo=bar')
         ->assertStatus(301);
 });
+
+it('does not repeat a parameter that a simple redirect already has in its target', function () {
+    $repository = app(RepositoryInterface::class);
+    $repository->save('redirects', [
+        'id' => 'simple-qs-in-target-test',
+        'from' => '/old-qs-in-target?foo=bar',
+        'to' => '/new-qs-in-target?foo=bar',
+        'redirect_type' => 301,
+        'sites' => ['default'],
+    ]);
+
+    $this->get('/old-qs-in-target?foo=bar')
+        ->assertRedirect('/new-qs-in-target?foo=bar')
+        ->assertStatus(301);
+});
+
+it('passes on array parameters', function () {
+    $repository = app(RepositoryInterface::class);
+    $repository->save('redirects', [
+        'id' => 'simple-array-parameter-test',
+        'from' => '/old-array',
+        'to' => '/new-array',
+        'redirect_type' => 301,
+        'sites' => ['default'],
+    ]);
+
+    $this->get('/old-array?size[]=8&size[]=9')
+        ->assertRedirect('/new-array?size%5B0%5D=8&size%5B1%5D=9')
+        ->assertStatus(301);
+});

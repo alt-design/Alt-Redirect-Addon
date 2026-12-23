@@ -3,9 +3,11 @@
 namespace AltDesign\AltRedirect\Http\Middleware;
 
 use AltDesign\AltRedirect\Contracts\RepositoryInterface;
+use AltDesign\AltRedirect\Helpers\RedirectType;
 use AltDesign\AltRedirect\Helpers\URISupport;
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Statamic\Facades\Site;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -52,17 +54,21 @@ class CheckForRedirects
         if ($redirect) {
             $to = $redirect['to'] ?? '/';
             // There's no need to redirect.
-            if (in_array($to, $candidates, true)) {
+            $target = Str::chopStart($to, $request->root());
+            if (collect($candidates)->contains(fn (string $candidate) => URISupport::isSameAddress($target, $candidate))) {
                 return $next($request);
             }
             if (! ($redirect['sites'] ?? false) || (in_array(Site::current(), $redirect['sites']))) {
-                return $this->redirectWithPreservedParams($to, $redirect['redirect_type'] ?? 301);
+                return $this->redirectWithPreservedParams($to, RedirectType::resolve($redirect['redirect_type'] ?? null));
             }
         }
 
         // Regex checks
         $uri = URISupport::uriWithFilteredQueryStrings();
-        $subjects = array_values(array_unique([$uri, $this->decodeUnicodeEscapes($uri)]));
+        $pathSubjects = [$pathOnly, $this->decodeUnicodeEscapes($pathOnly)];
+        $uriSubjects = [$uri, $this->decodeUnicodeEscapes($uri)];
+        $pathFirst = array_unique([...$pathSubjects, ...$uriSubjects]);
+        $uriFirst = array_unique([...$uriSubjects, ...$pathSubjects]);
 
         foreach ($repository->getRegex('redirects') as $redirect) {
             $from = $redirect['from'];
@@ -72,15 +78,19 @@ class CheckForRedirects
             $pattern = $isDelimited ? $from : '#'.$from.'#u';
 
             // Handle the ? hack for non-delimited patterns
-            if (! $isDelimited && ! $this->matchesAny($pattern, $subjects) && strpos($from, '?') !== false && strpos($from, '\?') === false) {
+            if (! $isDelimited && ! $this->matchesAny($pattern, $pathFirst) && strpos($from, '?') !== false && strpos($from, '\?') === false) {
                 $pattern = '#'.str_replace('?', '\?', $from).'#u';
             }
 
-            foreach ($subjects as $subject) {
+            foreach ($this->isWrittenForQueryString($pattern) ? $uriFirst : $pathFirst as $subject) {
                 if (preg_match($pattern, $subject)) {
-                    $redirectTo = preg_replace($pattern, $redirect['to'], $subject);
+                    $redirectTo = preg_replace($pattern, $redirect['to'], $subject) ?? '/';
+                    // Matching the path again after a redirect to that same path would never end.
+                    if (! in_array($subject, $uriSubjects, true) && $this->isCurrentPath($redirectTo)) {
+                        break;
+                    }
                     if (! ($redirect['sites'] ?? false) || (in_array(Site::current(), $redirect['sites']))) {
-                        return $this->redirectWithPreservedParams($redirectTo ?? '/', $redirect['redirect_type'] ?? 301);
+                        return $this->redirectWithPreservedParams($redirectTo, RedirectType::resolve($redirect['redirect_type'] ?? null));
                     }
                 }
             }
@@ -110,7 +120,26 @@ class CheckForRedirects
         return false;
     }
 
-    private function redirectWithPreservedParams($to, $status)
+    /**
+     * Whether a regex rule matches a literal question mark, escaped or in a character class, so needs
+     * the query string in its subject.
+     */
+    private function isWrittenForQueryString(string $pattern): bool
+    {
+        return preg_match('/\\\\\?|\[(?!\^)[^\]]*\?/', $pattern) === 1;
+    }
+
+    private function isCurrentPath(string $to): bool
+    {
+        $path = Str::before(Str::before(Str::chopStart($to, request()->root()), '#'), '?');
+
+        return URISupport::isSameAddress(
+            $this->decodeUnicodeEscapes($path),
+            $this->decodeUnicodeEscapes(URISupport::path())
+        );
+    }
+
+    private function redirectWithPreservedParams(string $to, int $status): Response
     {
         $stripKeys = [];
         $repository = app(RepositoryInterface::class);
@@ -120,27 +149,25 @@ class CheckForRedirects
             }
         }
 
-        // Parse raw query string to handle double-encoding and duplicates
-        $rawQueryString = request()->getQueryString();
+        $targetParams = $this->parseQueryString(parse_url($to, PHP_URL_QUERY) ?: null);
         $filteredStrings = [];
         $seenKeys = [];
 
-        if ($rawQueryString) {
-            $parsedParams = $this->parseQueryString($rawQueryString);
-
-            foreach ($parsedParams as $key => $value) {
-                $normalizedKey = strtolower($key);
-                // Strip only parameters marked with strip:true, preserve all others
-                if (! in_array($normalizedKey, $stripKeys) && ! isset($seenKeys[$normalizedKey])) {
-                    $seenKeys[$normalizedKey] = true;
-                    $filteredStrings[] = sprintf('%s=%s', urlencode($key), urlencode($value));
-                }
+        foreach ($this->parseQueryString(request()->getQueryString()) as $key => $value) {
+            $normalizedKey = strtolower($key);
+            $isInTarget = ($targetParams[$key] ?? null) === $value;
+            // Strip only parameters marked with strip:true, preserve all others
+            if (! $isInTarget && ! in_array($normalizedKey, $stripKeys) && ! isset($seenKeys[$normalizedKey])) {
+                $seenKeys[$normalizedKey] = true;
+                $filteredStrings[] = http_build_query([$key => $value]);
             }
         }
 
         if ($filteredStrings) {
+            $fragment = strstr($to, '#') ?: '';
+            $to = Str::before($to, '#');
             $to .= str_contains($to, '?') ? '&' : '?';
-            $to .= implode('&', $filteredStrings);
+            $to .= implode('&', $filteredStrings).$fragment;
         }
 
         return redirect($to, $status, config('alt-redirect.headers', []));

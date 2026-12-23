@@ -3,6 +3,7 @@
 namespace AltDesign\AltRedirect\Repositories;
 
 use AltDesign\AltRedirect\Contracts\RepositoryInterface;
+use AltDesign\AltRedirect\Helpers\RedirectType;
 use AltDesign\AltRedirect\Helpers\URISupport;
 use AltDesign\AltRedirect\Models\QueryString;
 use AltDesign\AltRedirect\Models\Redirect;
@@ -51,6 +52,9 @@ class DatabaseRepository implements RepositoryInterface
                 return;
             }
             $data['is_regex'] = URISupport::isRegex($data['from']);
+            if (array_key_exists('redirect_type', $data)) {
+                $data['redirect_type'] = RedirectType::resolve($data['redirect_type']);
+            }
             if (empty($data['id'])) {
                 $existing = Redirect::where('from', $data['from'])->first();
                 $data['id'] = $existing ? $existing->id : (string) uniqid();
