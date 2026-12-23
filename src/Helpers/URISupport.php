@@ -26,4 +26,12 @@ class URISupport
         );
     }
 
+    /**
+     * Returns true if two addresses are the same once leading and trailing slashes are ignored.
+     */
+    public static function isSameAddress(?string $first, ?string $second): bool
+    {
+        return trim((string) $first, '/') === trim((string) $second, '/');
+    }
+
 }
